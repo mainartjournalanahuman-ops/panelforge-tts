@@ -1,0 +1,8 @@
+{
+  "en-guy": {
+    "provider": "edge-tts",
+    "voice": "en-US-GuyNeural",
+    "pack_url": "REPLACE_WITH_GITHUB_RELEASE_ASSET_URL_IF_USING_PACK",
+    "sha256": ""
+  }
+}
