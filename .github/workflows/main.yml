@@ -27,7 +27,57 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install --no-cache-dir edge-tts
-      - run: python3 scripts/tts_lines.py --input-json "${{ inputs.lines_path }}" --default-voice "${{ inputs.voice }}" --out-zip "${{ inputs.episode_id }}_tts.zip"
+      - name: Generate TTS zip
+        env:
+          EPISODE_ID: ${{ inputs.episode_id }}
+          LINES_PATH: ${{ inputs.lines_path }}
+          DEFAULT_VOICE: ${{ inputs.voice }}
+        run: |
+          python3 - <<'PY'
+          import asyncio, hashlib, json, os, zipfile
+          from pathlib import Path
+          import edge_tts
+
+          lines_path = Path(os.environ["LINES_PATH"])
+          default_voice = os.environ["DEFAULT_VOICE"]
+          ep_id = os.environ["EPISODE_ID"]
+
+          if lines_path.exists():
+              lines = json.loads(lines_path.read_text(encoding="utf-8"))
+          else:
+              lines = [
+                  {"speaker": "Hero", "line": "We hold the rooftop until dawn."},
+                  {"speaker": "Rival", "line": "You think walls can stop this?"},
+              ]
+
+          tmp = Path("tts_tmp")
+          tmp.mkdir(parents=True, exist_ok=True)
+          entries = []
+
+          async def run_all():
+              for idx, item in enumerate(lines, start=1):
+                  fname = f"{idx:03d}.mp3"
+                  out_file = tmp / fname
+                  voice = item.get("voice") or default_voice
+                  await edge_tts.Communicate(item["line"], voice).save(str(out_file))
+                  entries.append({
+                      "id": idx,
+                      "speaker": item.get("speaker", ""),
+                      "voice": voice,
+                      "file": fname,
+                      "sha256": hashlib.sha256(out_file.read_bytes()).hexdigest(),
+                  })
+
+          asyncio.run(run_all())
+          (tmp / "tts_manifest.json").write_text(json.dumps({"lines": entries}, indent=2), encoding="utf-8")
+
+          zip_path = Path(f"{ep_id}_tts.zip")
+          with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+              for p in sorted(tmp.iterdir()):
+                  zf.write(p, arcname=p.name)
+
+          print("ZIP_SHA256:", hashlib.sha256(zip_path.read_bytes()).hexdigest())
+          PY
       - name: Publish to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
