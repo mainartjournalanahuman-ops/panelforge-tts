@@ -1,0 +1,40 @@
+name: PanelForge TTS
+on:
+  workflow_dispatch:
+    inputs:
+      episode_id:
+        description: "Episode ID (e.g. ep_001)"
+        required: true
+        default: "ep_001"
+      lines_path:
+        description: "Repo path to dialogue JSON"
+        required: true
+        default: "episodes/ep_001_lines.json"
+      voice:
+        description: "Default voice"
+        required: true
+        default: "en-US-GuyNeural"
+
+permissions:
+  contents: write
+
+jobs:
+  build-tts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install --no-cache-dir edge-tts
+      - run: python3 scripts/tts_lines.py --input-json "${{ inputs.lines_path }}" --default-voice "${{ inputs.voice }}" --out-zip "${{ inputs.episode_id }}_tts.zip"
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: "tts-${{ inputs.episode_id }}"
+          ZIP_NAME: "${{ inputs.episode_id }}_tts.zip"
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Automated TTS bundle"
+          gh release upload "$TAG" "$ZIP_NAME" --clobber
+          sha256sum "$ZIP_NAME" > "${ZIP_NAME}.sha256"
+          gh release upload "$TAG" "${ZIP_NAME}.sha256" --clobber
